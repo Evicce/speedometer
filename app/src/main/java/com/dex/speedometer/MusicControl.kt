@@ -35,7 +35,11 @@ internal data class MusicState(
     val netease: Boolean = false,
     val liked: Boolean? = null,
     val mediaId: String? = null,
-)
+    val canToggleHeart: Boolean = false,
+) {
+    fun sameTrack(other: MusicState) =
+        mediaId == other.mediaId && title == other.title && artist == other.artist
+}
 
 internal enum class MusicCommand { PREVIOUS, TOGGLE, NEXT, HEART }
 
@@ -49,6 +53,25 @@ internal fun heartState(label: String): Boolean? = when (label.trim().lowercase(
 }
 
 internal class HeartAction(val liked: Boolean, val send: () -> Unit)
+
+// 同一会话会连续播放多首歌。切歌时元数据可能先到，上一首的自定义按钮仍留在播放状态里。
+internal class CustomHeartSync {
+    private data class Update(val time: Long, val queueId: Long, val liked: Boolean?)
+    private var last: Update? = null
+    private var stale = false
+
+    fun reset() {
+        last = null
+        stale = false
+    }
+
+    fun isCurrent(trackChanged: Boolean, time: Long, queueId: Long, liked: Boolean?): Boolean {
+        val update = Update(time, queueId, liked)
+        stale = update == last && (trackChanged || stale)
+        last = update
+        return !stale
+    }
+}
 
 // 通知使用权由用户在系统设置中单独开启。只在仪表可见时查询网易云当前曲目的按钮。
 class MusicNotificationListener : NotificationListenerService() {
@@ -87,8 +110,7 @@ class MusicNotificationListener : NotificationListenerService() {
                 val session = extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
                 val song = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
                 if (session != null && session != token) continue
-                if (session == null && (title.isNullOrBlank() || song != title)) continue
-                if (song != null && title != null && song != title) continue
+                if (title.isNullOrBlank() || song != title) continue
                 for (button in notification.actions.orEmpty()) {
                     val liked = heartState(button.title.toString()) ?: continue
                     val action = button.actionIntent ?: continue
@@ -100,20 +122,34 @@ class MusicNotificationListener : NotificationListenerService() {
     }
 }
 
-internal fun MediaController.heartAction(): HeartAction? {
+private fun MediaMetadata?.heartRating(): Boolean? =
+    this?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+        ?.takeIf { it.ratingStyle == Rating.RATING_HEART && it.isRated }
+        ?.hasHeart()
+
+internal fun MediaController.heartAction(
+    rated: Boolean? = metadata.heartRating(),
+    title: String? = metadata?.description?.title?.toString(),
+    sync: CustomHeartSync = CustomHeartSync(),
+    trackChanged: Boolean = false,
+): HeartAction? {
     if (packageName != NETEASE) return null
-    val state = playbackState ?: return null
-    val rating = metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
-    val rated = rating?.takeIf { it.ratingStyle == Rating.RATING_HEART }?.hasHeart()
-    if (ratingType == Rating.RATING_HEART && state.actions and PlaybackState.ACTION_SET_RATING != 0L && rated != null) {
-        return HeartAction(rated) { transportControls.setRating(Rating.newHeartRating(!rated)) }
-    }
-    val actions = state.customActions.mapNotNull { action ->
+    val state = playbackState
+    val actions = state?.customActions.orEmpty().mapNotNull { action ->
         val liked = heartState(action.name.toString()) ?: return@mapNotNull null
         HeartAction(liked) { transportControls.sendCustomAction(action, action.extras) }
     }
+    val current = sync.isCurrent(
+        trackChanged, state?.lastPositionUpdateTime ?: 0L,
+        state?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong(), actions.singleOrNull()?.liked,
+    )
+    if (rated != null && ratingType == Rating.RATING_HEART &&
+        (state?.actions ?: 0L) and PlaybackState.ACTION_SET_RATING != 0L) {
+        return HeartAction(rated) { transportControls.setRating(Rating.newHeartRating(!rated)) }
+    }
     val custom = if (rated == null) actions.singleOrNull() else actions.firstOrNull { it.liked == rated }
-    return custom ?: MusicNotificationListener.heart(sessionToken, metadata?.description?.title?.toString())
+    if (current && custom != null) return custom
+    return MusicNotificationListener.heart(sessionToken, title)?.takeIf { rated == null || it.liked == rated }
 }
 
 private fun MediaController.isPlaying() = when (playbackState?.state) {
@@ -129,6 +165,7 @@ internal class MusicControl(context: Context) {
     private val notifications = app.getSystemService(NotificationManager::class.java)
     private val component = ComponentName(app, MusicNotificationListener::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private val customHeart = CustomHeartSync()
     private var controller: MediaController? = null
     private var active = false
     private var registered = false
@@ -142,15 +179,18 @@ internal class MusicControl(context: Context) {
     }
     private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { refresh() }
     private val callback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
-        override fun onSessionDestroyed() = refresh()
+        override fun onMetadataChanged(metadata: MediaMetadata?) { refresh() }
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            customHeart.reset()
+            refresh()
+        }
+        override fun onSessionDestroyed() { refresh() }
     }
 
     fun start() {
         active = true
         audio.registerAudioPlaybackCallback(playback, handler)
-        MusicNotificationListener.changed = ::refresh
+        MusicNotificationListener.changed = { refresh() }
         refresh()
     }
 
@@ -166,18 +206,19 @@ internal class MusicControl(context: Context) {
 
     private fun observe(next: MediaController?) {
         if (controller?.sessionToken == next?.sessionToken) return
+        customHeart.reset()
         controller?.unregisterCallback(callback)
         controller = next
         next?.registerCallback(callback, handler)
     }
 
-    private fun refresh() {
-        if (!active) return
+    private fun refresh(): HeartAction? {
+        if (!active) return null
         try {
             if (Build.VERSION.SDK_INT >= 27 && !notifications.isNotificationListenerAccessGranted(component)) {
                 observe(null)
                 state = MusicState(playing = audio.isMusicActive)
-                return
+                return null
             }
             val players = sessions.getActiveSessions(component)
             if (!registered) {
@@ -186,20 +227,26 @@ internal class MusicControl(context: Context) {
             }
             observe(players.firstOrNull { it.isPlaying() } ?: players.firstOrNull())
             val player = controller
-            val song = player?.metadata?.description
-            state = MusicState(
+            val metadata = player?.metadata
+            val song = metadata?.description
+            val next = MusicState(
                 access = true,
                 title = song?.title?.toString(),
                 mediaId = song?.mediaId,
                 artist = song?.subtitle?.toString(),
                 playing = player?.isPlaying() ?: audio.isMusicActive,
                 netease = player?.packageName == NETEASE,
-                liked = player?.heartAction()?.liked,
             )
+            // 用户评分可只读，不能因播放器未开放修改权限而丢掉已确认的红心。
+            val rated = if (next.netease) metadata.heartRating() else null
+            val action = player?.heartAction(rated, next.title, customHeart, !next.sameTrack(state))
+            state = next.copy(liked = rated ?: action?.liked, canToggleHeart = action != null)
+            return action
         } catch (_: RuntimeException) {
             // 授权撤销、播放器退出或媒体数据异常时，仍可使用系统媒体键。
             observe(null)
             state = MusicState(playing = audio.isMusicActive)
+            return null
         }
     }
 
@@ -207,14 +254,13 @@ internal class MusicControl(context: Context) {
         val shown = state
         val previous = controller?.sessionToken
         try {
-            refresh()
+            val action = refresh()
             val player = controller
             if (command == MusicCommand.HEART) {
                 if (player == null || previous != player.sessionToken || shown != state) {
                     message("曲目或红心状态已变化，请确认后再试")
                     return
                 }
-                val action = player.heartAction()
                 if (action == null || action.liked != state.liked) {
                     message("当前网易云播放器未提供可识别的红心操作")
                     return

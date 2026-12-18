@@ -283,14 +283,19 @@ private fun SampleChart(details: TripDetails, unit: SpeedUnit) {
         val lean = formatLean(point.lean)
         val pitch = point.pitch?.let { "${it.roundToInt()}°" } ?: "—"
         val g = point.acceleration?.let { "${decimals(it)} g" } ?: "—"
-        Text("${point.windStatus.label}  $from  $wind", color = point.windStatus.tint, fontSize = 15.sp)
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LeanDial(point.lean, Modifier.size(32.dp, 22.dp))
-            Text("  $lean   ·   俯仰 $pitch   ·   $g", color = Secondary, fontSize = 13.sp)
-        }
         val accuracy = point.accuracy?.let { "±${it.roundToInt()} m" } ?: "—"
         val heading = point.heading?.let { "${it.roundToInt()}°" } ?: "—"
-        Text("航向 $heading   ·   定位精度 $accuracy", color = Secondary, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LeanDial(point.lean, Modifier.size(44.dp, 28.dp))
+                Text(lean, color = Primary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            VerticalDivider(Modifier.height(48.dp), color = Rule)
+            Column(Modifier.weight(1f)) {
+                Text("${point.windStatus.label}  $from  $wind", color = point.windStatus.tint, fontSize = 15.sp)
+                Text("俯仰 $pitch   ·   $g", color = Secondary, fontSize = 13.sp)
+                Text("航向 $heading   ·   定位精度 $accuracy", color = Secondary, fontSize = 13.sp)
+            }
+        }
     }
 }

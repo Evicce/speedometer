@@ -30,13 +30,13 @@ internal class OverlayReadings(context: Context) : LinearLayout(context) {
     private val speed = label(40, Primary)
     private val unit = label(14, Lime)
     private val dial = OverlayLeanDial(context)
-    private val lean = label(18, Primary)
-    private val wind = label(18, Secondary)
+    private val lean = label(23, Primary)
+    private val wind = label(20, Secondary)
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6), dp(8), dp(10), dp(8))
+        setPadding(dp(6), dp(8), dp(4), dp(8))
         background = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
             setColor(Background.copy(alpha = .96f).toArgb())
@@ -48,24 +48,23 @@ internal class OverlayReadings(context: Context) : LinearLayout(context) {
             addView(speed, dp(86), dp(46))
             addView(unit, dp(86), dp(19))
         })
-        addView(View(context).apply { setBackgroundColor(Rule.toArgb()) }, dp(1), dp(50))
+        divider()
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), 0, 0, 0)
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(label(12, Secondary, false).apply { text = "倾角" }, dp(27), dp(30))
-                addView(dial, dp(42), dp(29))
-                addView(lean, dp(42), dp(30))
-            })
-            addView(metric("风况", wind))
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(dial, dp(43), dp(29))
+            addView(lean, dp(59), dp(30))
+        })
+        divider()
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(label(14, Secondary, false).apply { text = "风况" }, dp(68), dp(29))
+            addView(wind, dp(68), dp(30))
         })
     }
 
-    private fun metric(title: String, value: TextView) = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        addView(label(12, Secondary, false).apply { text = title }, dp(27), dp(30))
-        addView(value, dp(84), dp(30))
+    private fun divider() {
+        addView(View(context).apply { setBackgroundColor(Rule.toArgb()) }, dp(1), dp(50))
     }
 
     override fun performClick(): Boolean = super.performClick()

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -65,7 +64,7 @@ private fun direction(angle: Float): Offset {
 }
 
 @Composable
-internal fun SpeedGauge(speed: Float?, unit: SpeedUnit) = key(unit, speed != null) {
+internal fun SpeedGauge(speed: Float?, unit: SpeedUnit, modifier: Modifier = Modifier) = key(unit, speed != null) {
     val value = speed?.roundToInt()?.toString() ?: "—"
     val target = dialFraction(speed ?: 0f, unit)
     val progress = animateFloatAsState(target, tween(320), label = "时速指针")
@@ -80,7 +79,7 @@ internal fun SpeedGauge(speed: Float?, unit: SpeedUnit) = key(unit, speed != nul
     }
 
     BoxWithConstraints(
-        Modifier.widthIn(max = 410.dp).fillMaxWidth().aspectRatio(1f / .815f)
+        modifier.widthIn(max = 410.dp).aspectRatio(1f / .815f)
             .clearAndSetSemantics { contentDescription = if (speed == null) "等待测速" else "时速 $value ${unit.label}" },
         contentAlignment = Alignment.Center,
     ) {

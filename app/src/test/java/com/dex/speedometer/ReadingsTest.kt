@@ -1,6 +1,7 @@
 package com.dex.speedometer
 
 import com.dex.speedometer.ui.dialFraction
+import com.dex.speedometer.ui.swipeCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -93,6 +94,14 @@ class ReadingsTest {
         assertNull(fast.copy(status = TrackingStatus.SEARCHING).displaySpeed)
     }
 
+    @Test fun musicSwipeRequiresDeliberateHorizontalMovement() {
+        assertEquals(MusicCommand.NEXT, swipeCommand(-56f, 8f, 56f))
+        assertEquals(MusicCommand.PREVIOUS, swipeCommand(72f, -18f, 56f))
+        assertNull(swipeCommand(-55f, 0f, 56f))
+        assertNull(swipeCommand(70f, 64f, 56f))
+        assertNull(swipeCommand(-90f, -144f, 56f))
+    }
+
     @Test fun heartActionLabelsAreUnambiguous() {
         assertEquals(false, heartState(" 喜欢 "))
         assertEquals(true, heartState("取消红心"))
@@ -101,5 +110,19 @@ class ReadingsTest {
         assertNull(heartState("不喜欢"))
         assertNull(heartState("收藏到歌单"))
         assertNull(heartState("下载"))
+    }
+
+    @Test fun staleHeartStaysHiddenUntilPlaybackUpdates() {
+        val sync = CustomHeartSync()
+        val first = MusicState(title = "夜行", mediaId = "1")
+        val next = first.copy(mediaId = "2")
+        assertEquals(true, sync.isCurrent(true, 100L, 1L, true))
+        assertEquals(false, sync.isCurrent(!first.sameTrack(next), 100L, 1L, true))
+        assertEquals(false, sync.isCurrent(false, 100L, 1L, true))
+        assertEquals(true, sync.isCurrent(false, 100L, 2L, true))
+        assertEquals(true, sync.isCurrent(true, 100L, 2L, false))
+        assertEquals(true, sync.isCurrent(true, 200L, 2L, false))
+        sync.reset()
+        assertEquals(true, sync.isCurrent(true, 200L, 2L, false))
     }
 }

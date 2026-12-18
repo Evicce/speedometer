@@ -55,10 +55,13 @@ internal fun SpeedometerScreen(
     val needsGps = state.status == TrackingStatus.GPS_OFF
     val settings = permanentlyDenied || state.approximateOnly
 
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(Background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        // 短屏优先保留整排音乐按键，表盘按可用高度等比缩小。
+        val compact = maxHeight < 650.dp
+        val dialSpace = maxHeight - if (compact) 390.dp else 410.dp
         Column(
             Modifier.widthIn(max = 520.dp).fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -67,9 +70,10 @@ internal fun SpeedometerScreen(
         ) {
             TopBar(state.unit, onSelectUnit, onHistory)
             if (writeFailed) SaveWarning()
+            Spacer(Modifier.height(if (compact) 5.dp else 15.dp))
             LocationStatus(state)
-            Spacer(Modifier.height(14.dp))
-            SpeedGauge(state.displaySpeed, state.unit)
+            Spacer(Modifier.height(if (compact) 4.dp else 14.dp))
+            SpeedGauge(state.displaySpeed, state.unit, Modifier.heightIn(max = dialSpace.coerceAtLeast(172.dp)))
             Spacer(Modifier.height(10.dp))
             LiveMetrics(state)
             Spacer(Modifier.height(10.dp))
@@ -220,7 +224,7 @@ private fun LocationStatus(state: SpeedUiState) {
         TrackingStatus.SEARCHING -> "正在搜星"
         TrackingStatus.ACTIVE -> "已定位" + (state.accuracyMeters?.let { "  ±${it.roundToInt()} m" } ?: "")
     }
-    Row(Modifier.padding(top = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(16.dp)) {
             repeat(4) { i ->
                 val x = size.width * (.11f + .26f * i)
@@ -242,9 +246,8 @@ private fun LiveMetrics(state: SpeedUiState) {
     val status = state.windStatus
     val direction = wind?.let { windDirections[((it.fromDeg + 22.5f) / 45f).toInt() % 8] }
     val detail = when (status) {
-        WindStatus.NO_FIX -> "等待定位"
-        WindStatus.LOADING -> "查询当地风况"
-        WindStatus.UNAVAILABLE -> "稍后自动重试"
+        WindStatus.NO_FIX, WindStatus.LOADING -> "当地风况"
+        WindStatus.UNAVAILABLE -> "风况稍后自动重试"
         WindStatus.CALM -> "0 ${state.unit.label}"
         else -> {
             val speed = wind!!.speedKmh * state.unit.factor
@@ -257,33 +260,20 @@ private fun LiveMetrics(state: SpeedUiState) {
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("倾角", color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val dialWidth = minOf(58.dp, maxWidth * .4f)
-                val limit = with(LocalDensity.current) { (maxWidth * .24f).toSp() }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
-                    LeanDial(state.displayLean, Modifier.size(dialWidth, dialWidth * .62f))
-                    Spacer(Modifier.width(6.dp))
-                    Text(state.leanText, color = state.leanColor, fontSize = minOf(32f, limit.value).sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-            Text(
-                when {
-                    state.tiltAvailable -> "最大 ${state.maxLeanDeg.roundToInt()}°"
-                    state.canCalibrate -> "请校准倾角"
-                    else -> "暂无数据"
-                },
-                color = Secondary, fontSize = 13.sp,
-            )
+        val leanDetail = when {
+            state.tiltAvailable -> "最大倾角 ${state.maxLeanDeg.roundToInt()}°"
+            state.canCalibrate -> "请校准倾角"
+            else -> "倾角暂无数据"
         }
-        VerticalDivider(Modifier.height(78.dp), color = Rule)
-        Metric("风况", status.label, detail, status.tint, Modifier.weight(1f)) {
+        Metric(state.leanText, leanDetail, state.leanColor, Modifier.weight(1f), valueSize = 36) {
+            LeanDial(state.displayLean, Modifier.size(58.dp, 36.dp))
+        }
+        VerticalDivider(Modifier.height(84.dp), color = Rule)
+        Metric(status.label, detail, status.tint, Modifier.weight(1f), valueSize = 30) {
             val angle = state.relativeWind
-            Canvas(Modifier.size(21.dp)) {
+            Canvas(Modifier.size(30.dp)) {
                 val w = size.width
-                val stroke = 2.dp.toPx()
+                val stroke = 2.6.dp.toPx()
                 if (angle == null) {
                     for (i in 0..2) {
                         val y = w * (.24f + i * .26f)
@@ -305,21 +295,19 @@ private fun LiveMetrics(state: SpeedUiState) {
 
 @Composable
 private fun Metric(
-    title: String, value: String, detail: String, color: Color,
-    modifier: Modifier, icon: @Composable () -> Unit,
+    value: String, detail: String, color: Color,
+    modifier: Modifier, valueSize: Int, icon: @Composable () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            icon()
-            Spacer(Modifier.width(6.dp))
-            Text(title, color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        }
+        Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) { icon() }
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val limit = with(LocalDensity.current) { (maxWidth / 4.15f).toSp() }
-            Text(value, color = color, fontWeight = FontWeight.Bold,
-                fontSize = minOf(32f, limit.value).sp, maxLines = 1, modifier = Modifier.padding(vertical = 5.dp))
+            val limit = with(LocalDensity.current) { (maxWidth / 3.5f).toSp() }
+            val scale = minOf(1f, limit.value / 36f)
+            Text(value, color = color, fontWeight = FontWeight.Bold, maxLines = 1,
+                fontSize = (valueSize * scale).sp, lineHeight = (44f * scale).sp)
         }
-        Text(detail, color = Secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(detail, color = Secondary, fontSize = 13.sp, lineHeight = 20.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
