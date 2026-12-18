@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +64,9 @@ class SpeedEngine(context: Context) {
     private var gnssCallback: GnssStatus.Callback? = null
 
     private var previousLocation: Location? = null
-    private var trip = Trip()
+    internal val trips = TripStore(appContext)
+    private val recorder = TripRecorder(trips::save)
+    private var expiryJob: Job? = null
     private var tripStartNanos = 0L
     private var windInFlight = false
     private var nextWindAttemptAtMs = 0L
@@ -286,6 +289,7 @@ class SpeedEngine(context: Context) {
 
     fun acquire(tag: String) {
         leases += tag
+        expiryJob?.cancel()
         registerSensors()
         if (tickerJob?.isActive != true) {
             tickerJob = scope.launch {
@@ -305,6 +309,14 @@ class SpeedEngine(context: Context) {
             unregisterUpdates()
             unregisterSensors()
             previousLocation = null
+            // 系统拒绝前台服务时仍保留已记录的行程，避免无限等待。
+            if (recorder.current != null) {
+                expiryJob?.cancel()
+                expiryJob = scope.launch {
+                    delay(recorder.remainingMs(SystemClock.elapsedRealtime()))
+                    if (leases.isEmpty()) resetTrip()
+                }
+            }
             _state.update {
                 it.copy(
                     status = if (it.status == TrackingStatus.ACTIVE) TrackingStatus.SEARCHING else it.status,
@@ -365,12 +377,13 @@ class SpeedEngine(context: Context) {
     }
 
     fun resetTrip() {
-        trip = Trip()
+        recorder.finish()
         tripStartNanos = SystemClock.elapsedRealtimeNanos()
         pendingMaxAccelG = 0f
         pendingMaxDecelG = 0f
         _state.update {
             it.copy(
+                recordingId = null,
                 maxSpeedKmh = 0f,
                 avgSpeedKmh = 0f,
                 distanceKm = 0.0,
@@ -397,6 +410,7 @@ class SpeedEngine(context: Context) {
         if (running) registerUpdates() else unregisterUpdates()
 
         val now = SystemClock.elapsedRealtimeNanos()
+        if (recorder.expired(now / 1_000_000)) resetTrip()
         val fresh = running && previousLocation?.let {
             now - it.elapsedRealtimeNanos in 0 until FIX_TIMEOUT_MS * 1_000_000
         } == true
@@ -502,23 +516,46 @@ class SpeedEngine(context: Context) {
                 normalize360(previous.bearingTo(location))
             else -> null
         }
-        if (previous != null && previous.elapsedRealtimeNanos >= tripStartNanos) {
-            trip.record(_state.value.speedKmh, speed, intervalMs)
-        }
+        val nowMs = nanos / 1_000_000
+        if (recorder.expired(nowMs)) resetTrip()
         val wind = windAt(location)
+        val reading = _state.value.copy(
+            status = TrackingStatus.ACTIVE,
+            speedKmh = speed,
+            accuracyMeters = location.accuracy.takeIf { location.hasAccuracy() },
+            headingDeg = heading,
+            wind = wind,
+        )
+        val continuous = previous != null && previous.elapsedRealtimeNanos > tripStartNanos
+        recorder.record(
+            reading,
+            if (continuous) _state.value.speedKmh else null,
+            if (continuous) intervalMs else 0L,
+            nowMs, System.currentTimeMillis(),
+        )
         previousLocation = location
-        _state.update { s ->
-            s.copy(
-                status = TrackingStatus.ACTIVE,
-                speedKmh = speed,
-                maxSpeedKmh = maxOf(s.maxSpeedKmh, speed ?: 0f),
-                distanceKm = trip.distanceKm,
-                elapsedMs = trip.elapsedMs,
-                avgSpeedKmh = trip.avgSpeedKmh,
-                accuracyMeters = location.accuracy.takeIf { location.hasAccuracy() },
-                headingDeg = heading,
-                wind = wind,
-            )
+        val trip = recorder.current
+        val started = trip != null && reading.recordingId == null
+        if (started) {
+            pendingMaxAccelG = trip.maxAccel ?: 0f
+            pendingMaxDecelG = trip.maxDecel ?: 0f
+        }
+        _state.value = reading.copy(
+            recordingId = trip?.id,
+            maxSpeedKmh = trip?.maxSpeedKmh ?: (speed ?: 0f),
+            distanceKm = trip?.distanceKm ?: 0.0,
+            elapsedMs = trip?.elapsedMs ?: 0L,
+            avgSpeedKmh = trip?.avgSpeedKmh ?: 0f,
+            maxLeanDeg = if (started) trip.maxLean ?: 0f else reading.maxLeanDeg,
+            maxAccelG = if (started) pendingMaxAccelG else reading.maxAccelG,
+            maxDecelG = if (started) pendingMaxDecelG else reading.maxDecelG,
+        )
+        if (started && !reading.overlayActive) {
+            try {
+                OverlayService.startRecording(appContext)
+            } catch (_: RuntimeException) {
+                Toast.makeText(appContext, "后台定位启动失败，请保持时速表在前台", Toast.LENGTH_LONG).show()
+            }
         }
         if (wind == null) maybeFetchWind(location)
     }

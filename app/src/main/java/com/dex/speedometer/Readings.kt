@@ -38,6 +38,7 @@ data class SpeedUiState(
     val wind: WindInfo? = null,
     val windLoading: Boolean = false,
     val overlayActive: Boolean = false,
+    val recordingId: String? = null,
     val leanDeg: Float = 0f,
     val pitchDeg: Float = 0f,
     val maxLeanDeg: Float = 0f,
@@ -89,12 +90,14 @@ internal val SpeedUiState.speedText: String
     } else "—"
 
 internal val SpeedUiState.leanText: String
-    get() = when {
-        !tiltAvailable -> "—"
-        abs(leanDeg) < 1f -> "直立 0°"
-        leanDeg > 0f -> "右倾 ${leanDeg.roundToInt()}°"
-        else -> "左倾 ${abs(leanDeg).roundToInt()}°"
-    }
+    get() = formatLean(leanDeg.takeIf { tiltAvailable })
+
+internal fun formatLean(degrees: Float?): String = when {
+    degrees == null -> "—"
+    abs(degrees) < 1f -> "直立 0°"
+    degrees > 0f -> "右倾 ${degrees.roundToInt()}°"
+    else -> "左倾 ${abs(degrees).roundToInt()}°"
+}
 
 internal data class Tilt(val lean: Float, val pitch: Float)
 

@@ -11,6 +11,7 @@ class SpeedViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = (app as SpeedApp).engine
 
     val state: StateFlow<SpeedUiState> = engine.state
+    internal val trips = engine.trips
 
     fun onActivityStart() = engine.acquire(LEASE_ACTIVITY)
 

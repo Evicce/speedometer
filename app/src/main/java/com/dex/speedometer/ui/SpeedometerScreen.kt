@@ -43,8 +43,11 @@ internal fun SpeedometerScreen(
     onResetTrip: () -> Unit,
     onToggleOverlay: () -> Unit,
     onCalibrateLevel: () -> Unit,
+    onHistory: () -> Unit = {},
+    writeFailed: Boolean = false,
 ) {
-    var resetting by rememberSaveable { mutableStateOf(false) }
+    val recording = state.recordingId != null
+    var resetting by rememberSaveable(state.recordingId) { mutableStateOf(false) }
     var calibrating by rememberSaveable { mutableStateOf(false) }
     val needsPermission = state.status == TrackingStatus.NO_PERMISSION
     val needsGps = state.status == TrackingStatus.GPS_OFF
@@ -60,7 +63,8 @@ internal fun SpeedometerScreen(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TopBar(state.unit, onSelectUnit)
+            TopBar(state.unit, onSelectUnit, onHistory)
+            if (writeFailed) SaveWarning()
             LocationStatus(state)
             Spacer(Modifier.height(14.dp))
             SpeedGauge(state.speedText, state.unit)
@@ -136,10 +140,17 @@ internal fun SpeedometerScreen(
         val close = { resetting = false; calibrating = false }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text(if (resetting) "重置本次行程？" else "校准倾角") },
+            title = { Text(when {
+                calibrating -> "校准倾角"
+                recording -> "结束并保存行程？"
+                else -> "重置本次统计？"
+            }) },
             text = {
-                Text(if (resetting) "将清空里程、用时、速度、倾角和加速度的统计值。"
-                    else "停车后保持车身直立，固定好手机。确认后会将当前姿态设为 0°，并重置最大倾角。")
+                Text(when {
+                    calibrating -> "停车后保持车身直立，固定好手机。确认后会将当前姿态设为 0°，并重置最大倾角。"
+                    recording -> "本段将存入历史行程。继续移动时会自动开始新行程。"
+                    else -> "仅清空当前统计，已保存的历史行程不受影响。"
+                })
             },
             confirmButton = {
                 TextButton(
@@ -148,7 +159,7 @@ internal fun SpeedometerScreen(
                         if (resetting) onResetTrip() else onCalibrateLevel()
                         close()
                     },
-                ) { Text(if (resetting) "重置" else "设为 0°") }
+                ) { Text(if (calibrating) "设为 0°" else if (recording) "结束并保存" else "重置") }
             },
             dismissButton = { TextButton(onClick = close) { Text("取消") } },
         )
@@ -156,31 +167,40 @@ internal fun SpeedometerScreen(
 }
 
 @Composable
-private fun TopBar(unit: SpeedUnit, onSelect: (SpeedUnit) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(26.dp)) {
-            repeat(3) { i ->
-                val x = size.width * (.08f + .275f * i)
-                drawLine(Lime.copy(alpha = .4f + .3f * i),
-                    Offset(x, size.height * .81f), Offset(x + size.width * .26f, size.height * .19f),
-                    strokeWidth = size.width * .17f)
+private fun TopBar(unit: SpeedUnit, onSelect: (SpeedUnit) -> Unit, onHistory: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth.value / LocalDensity.current.fontScale < 314
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!compact) {
+                Canvas(Modifier.size(26.dp)) {
+                    repeat(3) { i ->
+                        val x = size.width * (.08f + .275f * i)
+                        drawLine(Lime.copy(alpha = .4f + .3f * i),
+                            Offset(x, size.height * .81f), Offset(x + size.width * .26f, size.height * .19f),
+                            strokeWidth = size.width * .17f)
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
             }
-        }
-        Spacer(Modifier.width(10.dp))
-        Text("时速表", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Primary,
-            modifier = Modifier.weight(1f))
-        Row(Modifier.background(Panel, RoundedCornerShape(14.dp)).padding(3.dp)) {
-            SpeedUnit.entries.forEach { item ->
-                val active = item == unit
-                Box(
-                    Modifier.clip(RoundedCornerShape(11.dp))
-                        .background(if (active) Rule else Color.Transparent)
-                        .selectable(active, role = Role.RadioButton) { onSelect(item) }
-                        .padding(horizontal = 14.dp).heightIn(min = 40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(item.label, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        color = if (active) Lime else Secondary)
+            Text("时速表", fontSize = if (compact) 18.sp else 21.sp, fontWeight = FontWeight.Bold, color = Primary,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = onHistory, contentPadding = PaddingValues(horizontal = 7.dp)) {
+                Text("历史行程", fontSize = 14.sp)
+            }
+            Spacer(Modifier.width(5.dp))
+            Row(Modifier.background(Panel, RoundedCornerShape(14.dp)).padding(3.dp)) {
+                SpeedUnit.entries.forEach { item ->
+                    val active = item == unit
+                    Box(
+                        Modifier.clip(RoundedCornerShape(11.dp))
+                            .background(if (active) Rule else Color.Transparent)
+                            .selectable(active, role = Role.RadioButton) { onSelect(item) }
+                            .padding(horizontal = 10.dp).heightIn(min = 40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(item.label, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            color = if (active) Lime else Secondary)
+                    }
                 }
             }
         }
@@ -210,7 +230,7 @@ private fun LocationStatus(state: SpeedUiState) {
     }
 }
 
-private val windDirections = listOf("北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风")
+internal val windDirections = listOf("北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风")
 
 @Composable
 private fun LiveMetrics(state: SpeedUiState) {
@@ -302,14 +322,23 @@ private fun Metric(
 @Composable
 private fun TripStats(state: SpeedUiState, onReset: () -> Unit) {
     val unit = state.unit
-    val seconds = state.elapsedMs / 1000
-    val time = String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    val recording = state.recordingId != null
+    val time = durationText(state.elapsedMs)
     val distance = String.format(Locale.US, "%.2f", state.distanceKm * unit.factor)
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("本次行程", color = Primary, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onReset) { Text("重置行程", color = Secondary) }
+            if (recording) Text("● 记录中", color = Lime, fontSize = 13.sp)
+            TextButton(onClick = onReset) {
+                Text(if (recording) "结束行程" else "重置统计", color = if (recording) Primary else Secondary)
+            }
         }
+        Text(
+            if (recording) "锁屏后继续记录，连续 5 分钟未移动或未定位将自动结束。"
+            else "移动后自动开始记录，行程仅保存在本机。",
+            color = Secondary, fontSize = 13.sp, lineHeight = 19.sp,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        )
         HorizontalDivider(color = Rule)
         Row(Modifier.padding(vertical = 12.dp)) {
             Stat("里程 · ${unit.distanceLabel}", distance)
@@ -337,7 +366,7 @@ private fun TripStats(state: SpeedUiState, onReset: () -> Unit) {
 }
 
 @Composable
-private fun RowScope.Stat(label: String, value: String) {
+internal fun RowScope.Stat(label: String, value: String) {
     Column(Modifier.weight(1f)) {
         Text(label, color = Secondary, fontSize = 13.sp)
         Text(value, color = Primary, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)

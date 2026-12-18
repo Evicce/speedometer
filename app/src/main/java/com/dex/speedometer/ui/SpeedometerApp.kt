@@ -94,23 +94,32 @@ fun SpeedometerApp(vm: SpeedViewModel) {
         }
     }
 
+    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+    var openAfterPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
-        launchService()
+        if (openAfterPermission) launchService()
+        openAfterPermission = false
     }
 
+    fun needsNotificationRequest() = !notificationAsked &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+
+    fun requestNotification(forOverlay: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        notificationAsked = true
+        openAfterPermission = forOverlay
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    LaunchedEffect(state.recordingId) {
+        if (state.recordingId != null && needsNotificationRequest()) requestNotification(false)
+    }
     val startOverlay: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            launchService()
-        }
+        if (needsNotificationRequest()) requestNotification(true) else launchService()
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -125,7 +134,7 @@ fun SpeedometerApp(vm: SpeedViewModel) {
     val toggleOverlay: () -> Unit = {
         when {
             state.overlayActive ->
-                context.stopService(Intent(context, OverlayService::class.java))
+                OverlayService.closeOverlay(context)
             !Settings.canDrawOverlays(context) -> {
                 pendingOverlayStart = true
                 context.startActivity(
@@ -141,6 +150,13 @@ fun SpeedometerApp(vm: SpeedViewModel) {
         }
     }
 
+    var history by rememberSaveable { mutableStateOf(false) }
+    val failed by vm.trips.writeFailed.collectAsStateWithLifecycle()
+    if (history) {
+        TripHistory(vm.trips, state.unit, state.recordingId, failed) { history = false }
+        return
+    }
+
     SpeedometerScreen(
         state = state,
         permanentlyDenied = permanentlyDenied,
@@ -151,6 +167,8 @@ fun SpeedometerApp(vm: SpeedViewModel) {
         onResetTrip = vm::resetTrip,
         onToggleOverlay = toggleOverlay,
         onCalibrateLevel = vm::calibrateLevel,
+        onHistory = { history = true },
+        writeFailed = failed,
     )
 }
 
