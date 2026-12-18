@@ -45,6 +45,8 @@ internal fun SpeedometerScreen(
     onCalibrateLevel: () -> Unit,
     onHistory: () -> Unit = {},
     writeFailed: Boolean = false,
+    music: MusicState = MusicState(),
+    onMusicCommand: (MusicCommand) -> Unit = {},
 ) {
     val recording = state.recordingId != null
     var resetting by rememberSaveable(state.recordingId) { mutableStateOf(false) }
@@ -67,10 +69,12 @@ internal fun SpeedometerScreen(
             if (writeFailed) SaveWarning()
             LocationStatus(state)
             Spacer(Modifier.height(14.dp))
-            SpeedGauge(state.speedText, state.unit)
-            Spacer(Modifier.height(16.dp))
+            SpeedGauge(state.displaySpeed, state.unit)
+            Spacer(Modifier.height(10.dp))
             LiveMetrics(state)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            MusicBar(music, onMusicCommand)
+            Spacer(Modifier.height(12.dp))
 
             if (needsPermission || needsGps) {
                 Text(
@@ -250,29 +254,29 @@ private fun LiveMetrics(state: SpeedUiState) {
     }
     Row(
         Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
-            .padding(vertical = 16.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Metric(
-            "倾角", state.leanText,
-            when {
-                state.tiltAvailable -> "最大 ${state.maxLeanDeg.roundToInt()}°"
-                state.canCalibrate -> "请校准倾角"
-                else -> "暂无数据"
-            },
-            state.leanColor,
-            Modifier.weight(1f),
-        ) {
-            Canvas(Modifier.size(22.dp)) {
-                val stroke = 2.dp.toPx()
-                val w = size.width
-                drawLine(Secondary, Offset(0f, center.y), Offset(w, center.y), stroke * .6f)
-                rotate(if (state.tiltAvailable) state.leanDeg else 0f) {
-                    drawLine(Aqua, Offset(w * .14f, center.y), Offset(w * .86f, center.y), stroke, StrokeCap.Round)
-                    drawLine(Aqua, center, Offset(center.x, w * .16f), stroke, StrokeCap.Round)
-                    drawCircle(Aqua, stroke * 1.6f)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("倾角", color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val dialWidth = minOf(58.dp, maxWidth * .4f)
+                val limit = with(LocalDensity.current) { (maxWidth * .24f).toSp() }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
+                    LeanDial(state.displayLean, Modifier.size(dialWidth, dialWidth * .62f))
+                    Spacer(Modifier.width(6.dp))
+                    Text(state.leanText, color = state.leanColor, fontSize = minOf(32f, limit.value).sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
+            Text(
+                when {
+                    state.tiltAvailable -> "最大 ${state.maxLeanDeg.roundToInt()}°"
+                    state.canCalibrate -> "请校准倾角"
+                    else -> "暂无数据"
+                },
+                color = Secondary, fontSize = 13.sp,
+            )
         }
         VerticalDivider(Modifier.height(78.dp), color = Rule)
         Metric("风况", status.label, detail, status.tint, Modifier.weight(1f)) {

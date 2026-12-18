@@ -1,5 +1,6 @@
 package com.dex.speedometer
 
+import com.dex.speedometer.ui.dialFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -72,10 +73,33 @@ class ReadingsTest {
         fun label(x: Float, y: Float) = moving.copy(
             tiltAvailable = true, leanDeg = calculateTilt(x, y, 0f)!!.lean,
         ).leanText
-        assertEquals("直立 0°", label(0.1f, 9.8f))
-        assertEquals("右倾 30°", label(-5f, 8.66f))
-        assertEquals("左倾 30°", label(5f, 8.66f))
+        assertEquals("0°", label(0.1f, 9.8f))
+        assertEquals("30°", label(-5f, 8.66f))
+        assertEquals("30°", label(5f, 8.66f))
+        assertEquals(30f, calculateTilt(-5f, 8.66f, 0f)!!.lean, 0.1f)
+        assertEquals(-30f, calculateTilt(5f, 8.66f, 0f)!!.lean, 0.1f)
+        assertNull(moving.displayLean)
         assertNull(calculateTilt(0f, 0f, 9.8f))
         assertNull(calculateTilt(0f, -9.8f, 0f))
+    }
+
+    @Test fun dialUsesTheDisplayedUnitWithoutClippingDigitalSpeed() {
+        assertEquals(0f, dialFraction(0f, SpeedUnit.KMH), 0f)
+        assertEquals(.5f, dialFraction(100f, SpeedUnit.KMH), 0f)
+        assertEquals(.5f, dialFraction(60f, SpeedUnit.MPH), 0f)
+        val fast = moving.copy(speedKmh = 211f)
+        assertEquals(1f, dialFraction(fast.displaySpeed!!, fast.unit), 0f)
+        assertEquals("211", fast.speedText)
+        assertNull(fast.copy(status = TrackingStatus.SEARCHING).displaySpeed)
+    }
+
+    @Test fun heartActionLabelsAreUnambiguous() {
+        assertEquals(false, heartState(" 喜欢 "))
+        assertEquals(true, heartState("取消红心"))
+        assertEquals(true, heartState("Unlike"))
+        assertEquals(false, heartState("Like"))
+        assertNull(heartState("不喜欢"))
+        assertNull(heartState("收藏到歌单"))
+        assertNull(heartState("下载"))
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +24,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dex.speedometer.MusicControl
 import com.dex.speedometer.OverlayService
 import com.dex.speedometer.SpeedViewModel
 import com.dex.speedometer.TrackingStatus
@@ -157,6 +160,12 @@ fun SpeedometerApp(vm: SpeedViewModel) {
         return
     }
 
+    val music = remember(context) { MusicControl(context) }
+    LifecycleResumeEffect(music) {
+        music.start()
+        onPauseOrDispose { music.stop() }
+    }
+
     SpeedometerScreen(
         state = state,
         permanentlyDenied = permanentlyDenied,
@@ -169,6 +178,8 @@ fun SpeedometerApp(vm: SpeedViewModel) {
         onCalibrateLevel = vm::calibrateLevel,
         onHistory = { history = true },
         writeFailed = failed,
+        music = music.state,
+        onMusicCommand = music::send,
     )
 }
 

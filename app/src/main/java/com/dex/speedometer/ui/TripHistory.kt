@@ -285,7 +285,10 @@ private fun SampleChart(details: TripDetails, unit: SpeedUnit) {
         val g = point.acceleration?.let { "${decimals(it)} g" } ?: "—"
         Text("${point.windStatus.label}  $from  $wind", color = point.windStatus.tint, fontSize = 15.sp)
         Spacer(Modifier.height(6.dp))
-        Text("倾角 $lean   ·   俯仰 $pitch   ·   $g", color = Secondary, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LeanDial(point.lean, Modifier.size(32.dp, 22.dp))
+            Text("  $lean   ·   俯仰 $pitch   ·   $g", color = Secondary, fontSize = 13.sp)
+        }
         val accuracy = point.accuracy?.let { "±${it.roundToInt()} m" } ?: "—"
         val heading = point.heading?.let { "${it.roundToInt()}°" } ?: "—"
         Text("航向 $heading   ·   定位精度 $accuracy", color = Secondary, fontSize = 13.sp)

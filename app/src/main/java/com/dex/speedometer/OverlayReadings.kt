@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.dex.speedometer.ui.OverlayLeanDial
 import com.dex.speedometer.ui.theme.*
 import kotlin.math.roundToInt
 
@@ -28,6 +29,7 @@ internal class OverlayReadings(context: Context) : LinearLayout(context) {
 
     private val speed = label(40, Primary)
     private val unit = label(14, Lime)
+    private val dial = OverlayLeanDial(context)
     private val lean = label(18, Primary)
     private val wind = label(18, Secondary)
 
@@ -50,7 +52,12 @@ internal class OverlayReadings(context: Context) : LinearLayout(context) {
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(10), 0, 0, 0)
-            addView(metric("倾角", lean))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label(12, Secondary, false).apply { text = "倾角" }, dp(27), dp(30))
+                addView(dial, dp(42), dp(29))
+                addView(lean, dp(42), dp(30))
+            })
             addView(metric("风况", wind))
         })
     }
@@ -71,6 +78,7 @@ internal class OverlayReadings(context: Context) : LinearLayout(context) {
             TrackingStatus.GPS_OFF -> "定位关闭"
             TrackingStatus.NO_PERMISSION -> "未授权"
         })
+        dial.degrees = state.displayLean
         lean.show(state.leanText)
         val leanTint = state.leanColor.toArgb()
         if (lean.currentTextColor != leanTint) lean.setTextColor(leanTint)

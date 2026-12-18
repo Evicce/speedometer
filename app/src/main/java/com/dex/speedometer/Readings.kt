@@ -84,20 +84,20 @@ internal val SpeedUiState.windStatus: WindStatus
         }
     }
 
+internal val SpeedUiState.displaySpeed: Float?
+    get() = speedKmh?.takeIf { status == TrackingStatus.ACTIVE }?.times(unit.factor)
+
 internal val SpeedUiState.speedText: String
-    get() = if (status == TrackingStatus.ACTIVE && speedKmh != null) {
-        (speedKmh * unit.factor).roundToInt().toString()
-    } else "—"
+    get() = displaySpeed?.roundToInt()?.toString() ?: "—"
+
+internal val SpeedUiState.displayLean: Float?
+    get() = leanDeg.takeIf { tiltAvailable }
 
 internal val SpeedUiState.leanText: String
-    get() = formatLean(leanDeg.takeIf { tiltAvailable })
+    get() = formatLean(displayLean)
 
-internal fun formatLean(degrees: Float?): String = when {
-    degrees == null -> "—"
-    abs(degrees) < 1f -> "直立 0°"
-    degrees > 0f -> "右倾 ${degrees.roundToInt()}°"
-    else -> "左倾 ${abs(degrees).roundToInt()}°"
-}
+internal fun formatLean(degrees: Float?): String =
+    degrees?.let { "${abs(it).roundToInt()}°" } ?: "—"
 
 internal data class Tilt(val lean: Float, val pitch: Float)
 
