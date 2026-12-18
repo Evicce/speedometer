@@ -4,28 +4,45 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.dex.speedometer.SpeedUiState
+import com.dex.speedometer.WindStatus
+import kotlin.math.abs
 
-val BgTop = Color(0xFF0E1620)
-val BgBottom = Color(0xFF04070B)
-val AccentCyan = Color(0xFF1CE3FF)
-val AccentHot = Color(0xFFFF5A3C)
-val WarnAmber = Color(0xFFFFB224)
-val GoodGreen = Color(0xFF3DDC97)
-val TextPrimary = Color(0xFFF2F7FC)
-val TextDim = Color(0xFF7D8FA3)
-val TextFaint = Color(0xFF52657B)
-val CardBg = Color(0xFF111B26)
-val CardBorder = Color(0xFF1D2B3A)
-val TrackColor = Color(0xFF1A2635)
-val OnAccent = Color(0xFF00222B)
+internal val Background = Color(0xFF090D10)
+internal val Panel = Color(0xFF151C21)
+internal val Rule = Color(0xFF303B41)
+internal val Primary = Color(0xFFF5F8F9)
+internal val Secondary = Color(0xFFA6B6BF)
+internal val Lime = Color(0xFFCAFA58)
+internal val Aqua = Color(0xFF71DCF7)
+internal val Amber = Color(0xFFFFBB65)
+internal val Coral = Color(0xFFFF896F)
+
+internal val SpeedUiState.leanColor: Color
+    get() = when {
+        !tiltAvailable -> Secondary
+        abs(leanDeg) >= 35f -> Coral
+        abs(leanDeg) >= 20f -> Amber
+        else -> Primary
+    }
+
+internal val WindStatus.tint: Color
+    get() = when (this) {
+        WindStatus.TAIL -> Lime
+        WindStatus.HEAD -> Coral
+        WindStatus.LEFT, WindStatus.RIGHT -> Aqua
+        WindStatus.CALM -> Primary
+        else -> Secondary
+    }
 
 private val SpeedColorScheme = darkColorScheme(
-    primary = AccentCyan,
-    onPrimary = OnAccent,
-    background = BgBottom,
-    surface = CardBg,
-    onSurface = TextPrimary,
-    onBackground = TextPrimary,
+    primary = Lime,
+    onPrimary = Background,
+    background = Background,
+    surface = Panel,
+    onSurface = Primary,
+    onBackground = Primary,
+    onSurfaceVariant = Secondary,
 )
 
 @Composable

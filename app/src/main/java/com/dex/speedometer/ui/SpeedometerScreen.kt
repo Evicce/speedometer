@@ -1,201 +1,39 @@
 package com.dex.speedometer.ui
 
-import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dex.speedometer.OverlayService
-import com.dex.speedometer.SpeedUiState
-import com.dex.speedometer.SpeedUnit
-import com.dex.speedometer.SpeedViewModel
-import com.dex.speedometer.TrackingStatus
-import com.dex.speedometer.ui.theme.AccentCyan
-import com.dex.speedometer.ui.theme.AccentHot
-import com.dex.speedometer.ui.theme.BgBottom
-import com.dex.speedometer.ui.theme.BgTop
-import com.dex.speedometer.ui.theme.CardBg
-import com.dex.speedometer.ui.theme.CardBorder
-import com.dex.speedometer.ui.theme.GoodGreen
-import com.dex.speedometer.ui.theme.OnAccent
-import com.dex.speedometer.ui.theme.TextDim
-import com.dex.speedometer.ui.theme.TextFaint
-import com.dex.speedometer.ui.theme.TextPrimary
-import com.dex.speedometer.ui.theme.TrackColor
-import com.dex.speedometer.ui.theme.WarnAmber
+import com.dex.speedometer.*
+import com.dex.speedometer.ui.theme.*
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-fun SpeedometerApp(vm: SpeedViewModel) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var permissionRequested by rememberSaveable { mutableStateOf(false) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        permissionRequested = true
-    }
-
-    val requestPermission = {
-        permissionRequested = true
-        permissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            )
-        )
-    }
-    val openAppSettings = {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-    val openLocationSettings = {
-        context.startActivity(
-            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-
-    val activity = context.findActivity()
-    val permanentlyDenied = permissionRequested &&
-        state.status == TrackingStatus.NO_PERMISSION &&
-        activity != null &&
-        !ActivityCompat.shouldShowRequestPermissionRationale(
-            activity,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        )
-
-    var pendingOverlayStart by rememberSaveable { mutableStateOf(false) }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
-        ContextCompat.startForegroundService(context, Intent(context, OverlayService::class.java))
-    }
-
-    val startOverlay: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            ContextCompat.startForegroundService(context, Intent(context, OverlayService::class.java))
-        }
-    }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (pendingOverlayStart) {
-            pendingOverlayStart = false
-            if (Settings.canDrawOverlays(context)) {
-                startOverlay()
-                activity?.moveTaskToBack(true)
-            }
-        }
-    }
-
-    val toggleOverlay: () -> Unit = {
-        when {
-            state.overlayActive ->
-                context.stopService(Intent(context, OverlayService::class.java))
-            !Settings.canDrawOverlays(context) -> {
-                pendingOverlayStart = true
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}"),
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-            else -> {
-                startOverlay()
-                activity?.moveTaskToBack(true)
-            }
-        }
-    }
-
-    SpeedometerScreen(
-        state = state,
-        permanentlyDenied = permanentlyDenied,
-        onRequestPermission = requestPermission,
-        onOpenAppSettings = openAppSettings,
-        onOpenLocationSettings = openLocationSettings,
-        onSelectUnit = vm::setUnit,
-        onResetTrip = vm::resetTrip,
-        onToggleOverlay = toggleOverlay,
-        onCalibrateLevel = vm::calibrateLevel,
-    )
-}
-
-@Composable
-private fun SpeedometerScreen(
+internal fun SpeedometerScreen(
     state: SpeedUiState,
     permanentlyDenied: Boolean,
     onRequestPermission: () -> Unit,
@@ -206,794 +44,302 @@ private fun SpeedometerScreen(
     onToggleOverlay: () -> Unit,
     onCalibrateLevel: () -> Unit,
 ) {
+    var resetting by rememberSaveable { mutableStateOf(false) }
+    var calibrating by rememberSaveable { mutableStateOf(false) }
+    val needsPermission = state.status == TrackingStatus.NO_PERMISSION
+    val needsGps = state.status == TrackingStatus.GPS_OFF
+    val settings = permanentlyDenied || state.approximateOnly
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(BgTop, BgBottom)))
-            .systemBarsPadding()
+        Modifier.fillMaxSize().background(Background).safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+            Modifier.widthIn(max = 520.dp).fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TopBar(state)
+            TopBar(state.unit, onSelectUnit)
+            LocationStatus(state)
+            Spacer(Modifier.height(14.dp))
+            SpeedGauge(state.speedText, state.unit)
+            Spacer(Modifier.height(16.dp))
+            LiveMetrics(state)
+            Spacer(Modifier.height(16.dp))
 
-            if (state.status == TrackingStatus.NO_PERMISSION) {
-                PermissionCard(
-                    permanentlyDenied = permanentlyDenied,
-                    onRequest = onRequestPermission,
-                    onOpenSettings = onOpenAppSettings,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+            if (needsPermission || needsGps) {
+                Text(
+                    when {
+                        needsGps -> "请开启系统定位以恢复测速和风况判断。"
+                        state.approximateOnly -> "当前仅允许大致位置，请在应用权限中开启精确位置。"
+                        else -> "测速需要精确位置。查询风况时会将当前位置的经纬度发送给 Open‑Meteo。"
+                    },
+                    color = Secondary, fontSize = 14.sp, lineHeight = 21.sp,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
-            } else {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                Button(
+                    onClick = when {
+                        needsGps -> onOpenLocationSettings
+                        settings -> onOpenAppSettings
+                        else -> onRequestPermission
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    Text(when {
+                        needsGps -> "开启系统定位"
+                        settings -> "前往权限设置"
+                        else -> "允许精确定位"
+                    }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = if (needsPermission || needsGps) 8.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { calibrating = true },
+                    enabled = state.canCalibrate,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Panel, contentColor = Primary),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                ) {
+                    Text("倾角校准", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+                if (!needsPermission || state.overlayActive) {
+                    Button(
+                        onClick = onToggleOverlay,
+                        enabled = state.overlayActive || !needsGps,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(8.dp),
+                        modifier = Modifier.weight(1.25f).heightIn(min = 52.dp),
+                    ) {
+                        val color = LocalContentColor.current
+                        Canvas(Modifier.size(21.dp)) {
+                            drawRoundRect(color, cornerRadius = CornerRadius(3.dp.toPx()),
+                                style = Stroke(1.7.dp.toPx()))
+                            drawRect(color, Offset(size.width * .43f, size.height * .48f), Size(size.width * .42f, size.height * .36f))
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Text(if (state.overlayActive) "关闭浮窗" else "开启浮窗",
+                            fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            TripStats(state) { resetting = true }
+        }
+    }
+    if (resetting || calibrating) {
+        val close = { resetting = false; calibrating = false }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(if (resetting) "重置本次行程？" else "校准倾角") },
+            text = {
+                Text(if (resetting) "将清空里程、用时、速度、倾角和加速度的统计值。"
+                    else "停车后保持车身直立，固定好手机。确认后会将当前姿态设为 0°，并重置最大倾角。")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = resetting || state.canCalibrate,
+                    onClick = {
+                        if (resetting) onResetTrip() else onCalibrateLevel()
+                        close()
+                    },
+                ) { Text(if (resetting) "重置" else "设为 0°") }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun TopBar(unit: SpeedUnit, onSelect: (SpeedUnit) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(26.dp)) {
+            repeat(3) { i ->
+                val x = size.width * (.08f + .275f * i)
+                drawLine(Lime.copy(alpha = .4f + .3f * i),
+                    Offset(x, size.height * .81f), Offset(x + size.width * .26f, size.height * .19f),
+                    strokeWidth = size.width * .17f)
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("时速表", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Primary,
+            modifier = Modifier.weight(1f))
+        Row(Modifier.background(Panel, RoundedCornerShape(14.dp)).padding(3.dp)) {
+            SpeedUnit.entries.forEach { item ->
+                val active = item == unit
+                Box(
+                    Modifier.clip(RoundedCornerShape(11.dp))
+                        .background(if (active) Rule else Color.Transparent)
+                        .selectable(active, role = Role.RadioButton) { onSelect(item) }
+                        .padding(horizontal = 14.dp).heightIn(min = 40.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val bannerCount =
-                        (if (!state.hasFinePermission) 1 else 0) +
-                            (if (state.status == TrackingStatus.GPS_OFF) 1 else 0)
-                    val gaugeSize = minOf(
-                        maxWidth,
-                        (maxHeight - (bannerCount * 68).dp).coerceAtLeast(200.dp),
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        SpeedGauge(
-                            speedValue = state.speedKmh * state.unit.factor,
-                            unit = state.unit,
-                            status = state.status,
-                            modifier = Modifier.size(gaugeSize),
-                        )
-                        if (!state.hasFinePermission) {
-                            HintBanner(
-                                text = "已授予“大致位置”，测速需要精确位置",
-                                actionLabel = "去设置",
-                                onAction = onOpenAppSettings,
-                                modifier = Modifier.padding(top = 10.dp),
-                            )
-                        }
-                        if (state.status == TrackingStatus.GPS_OFF) {
-                            HintBanner(
-                                text = "系统定位已关闭，开启后才能测速",
-                                actionLabel = "开启定位",
-                                onAction = onOpenLocationSettings,
-                                modifier = Modifier.padding(top = 10.dp),
-                            )
+                    Text(item.label, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        color = if (active) Lime else Secondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationStatus(state: SpeedUiState) {
+    val active = state.status == TrackingStatus.ACTIVE
+    val label = when (state.status) {
+        TrackingStatus.NO_PERMISSION -> if (state.approximateOnly) "需要精确位置" else "定位未授权"
+        TrackingStatus.GPS_OFF -> "定位已关闭"
+        TrackingStatus.SEARCHING -> "正在搜星"
+        TrackingStatus.ACTIVE -> "已定位" + (state.accuracyMeters?.let { "  ±${it.roundToInt()} m" } ?: "")
+    }
+    Row(Modifier.padding(top = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(16.dp)) {
+            repeat(4) { i ->
+                val x = size.width * (.11f + .26f * i)
+                drawLine(if (active) Lime else Amber, Offset(x, size.height * .92f),
+                    Offset(x, size.height * (.71f - .21f * i)), size.width * .15f)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        val satellites = if (state.satellitesInView > 0) "  ·  卫星 ${state.satellitesUsed}/${state.satellitesInView}" else ""
+        Text(label + satellites, color = if (active) Secondary else Amber, fontSize = 14.sp)
+    }
+}
+
+private val windDirections = listOf("北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风")
+
+@Composable
+private fun LiveMetrics(state: SpeedUiState) {
+    val wind = state.wind
+    val status = state.windStatus
+    val direction = wind?.let { windDirections[((it.fromDeg + 22.5f) / 45f).toInt() % 8] }
+    val detail = when (status) {
+        WindStatus.NO_FIX -> "等待定位"
+        WindStatus.LOADING -> "查询当地风况"
+        WindStatus.UNAVAILABLE -> "稍后自动重试"
+        WindStatus.CALM -> "0 ${state.unit.label}"
+        else -> {
+            val speed = wind!!.speedKmh * state.unit.factor
+            val number = if (speed < 1f) "<1" else speed.roundToInt().toString()
+            "$direction  $number ${state.unit.label}"
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
+            .padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Metric(
+            "倾角", state.leanText,
+            when {
+                state.tiltAvailable -> "最大 ${state.maxLeanDeg.roundToInt()}°"
+                state.canCalibrate -> "请校准倾角"
+                else -> "暂无数据"
+            },
+            state.leanColor,
+            Modifier.weight(1f),
+        ) {
+            Canvas(Modifier.size(22.dp)) {
+                val stroke = 2.dp.toPx()
+                val w = size.width
+                drawLine(Secondary, Offset(0f, center.y), Offset(w, center.y), stroke * .6f)
+                rotate(if (state.tiltAvailable) state.leanDeg else 0f) {
+                    drawLine(Aqua, Offset(w * .14f, center.y), Offset(w * .86f, center.y), stroke, StrokeCap.Round)
+                    drawLine(Aqua, center, Offset(center.x, w * .16f), stroke, StrokeCap.Round)
+                    drawCircle(Aqua, stroke * 1.6f)
+                }
+            }
+        }
+        VerticalDivider(Modifier.height(78.dp), color = Rule)
+        Metric("风况", status.label, detail, status.tint, Modifier.weight(1f)) {
+            val angle = state.relativeWind
+            Canvas(Modifier.size(21.dp)) {
+                val w = size.width
+                val stroke = 2.dp.toPx()
+                if (angle == null) {
+                    for (i in 0..2) {
+                        val y = w * (.24f + i * .26f)
+                        drawLine(Secondary, Offset(w * .1f, y), Offset(w * (.92f - i * .16f), y), stroke, StrokeCap.Round)
+                    }
+                } else {
+                    rotate(angle + 180f) {
+                        val tip = Offset(center.x, w * .09f)
+                        drawLine(status.tint, tip, Offset(center.x, w * .91f), stroke, StrokeCap.Round)
+                        for (x in listOf(.16f, .84f)) {
+                            drawLine(status.tint, tip, Offset(w * x, w * .43f), stroke, StrokeCap.Round)
                         }
                     }
                 }
-
-                TiltCard(
-                    state = state,
-                    onCalibrate = onCalibrateLevel,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                )
-                GCard(
-                    state = state,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                )
-                WindCard(
-                    state = state,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                )
-                StatsGrid(state)
-                Spacer(Modifier.height(14.dp))
-                ControlsRow(
-                    unit = state.unit,
-                    overlayActive = state.overlayActive,
-                    onSelectUnit = onSelectUnit,
-                    onReset = onResetTrip,
-                    onToggleOverlay = onToggleOverlay,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun TopBar(state: SpeedUiState) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column {
-            Text(
-                text = "时速表",
-                color = TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            )
-            Text(
-                text = "GNSS 实时测速",
-                color = TextFaint,
-                fontSize = 11.sp,
-                letterSpacing = 0.5.sp,
-            )
-        }
-        StatusChip(state)
-    }
-}
-
-@Composable
-private fun StatusChip(state: SpeedUiState) {
-    val (dotColor, text) = when (state.status) {
-        TrackingStatus.NO_PERMISSION -> TextFaint to "未授权"
-        TrackingStatus.GPS_OFF -> WarnAmber to "定位已关闭"
-        TrackingStatus.SEARCHING -> WarnAmber to "搜星中"
-        TrackingStatus.ACTIVE ->
-            GoodGreen to (state.accuracyMeters?.let { "已定位 ±${it.roundToInt()}m" } ?: "已定位")
-    }
-
-    val dotAlpha = if (state.status == TrackingStatus.SEARCHING) {
-        val transition = rememberInfiniteTransition(label = "searchPulse")
-        val alpha by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-            label = "dotAlpha",
-        )
-        alpha
-    } else {
-        1f
-    }
-
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(text = text, color = TextDim, fontSize = 12.sp)
-        if (state.status != TrackingStatus.NO_PERMISSION && state.satellitesInView > 0) {
-            Text(
-                text = " · 卫星 ${state.satellitesUsed}/${state.satellitesInView}",
-                color = TextFaint,
-                fontSize = 12.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionCard(
-    permanentlyDenied: Boolean,
-    onRequest: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun Metric(
+    title: String, value: String, detail: String, color: Color,
+    modifier: Modifier, icon: @Composable () -> Unit,
 ) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        val shape = RoundedCornerShape(24.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(CardBg)
-                .border(1.dp, CardBorder, shape)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "需要定位权限",
-                color = TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "时速由手机 GNSS 卫星信号计算，需要“精确位置”权限。所有数据仅在本地计算，不会上传。",
-                color = TextDim,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            PrimaryButton(
-                text = if (permanentlyDenied) "去系统设置开启" else "授予定位权限",
-                onClick = if (permanentlyDenied) onOpenSettings else onRequest,
-            )
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            icon()
+            Spacer(Modifier.width(6.dp))
+            Text(title, color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val limit = with(LocalDensity.current) { (maxWidth / 4.15f).toSp() }
+            Text(value, color = color, fontWeight = FontWeight.Bold,
+                fontSize = minOf(32f, limit.value).sp, maxLines = 1, modifier = Modifier.padding(vertical = 5.dp))
+        }
+        Text(detail, color = Secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun PrimaryButton(text: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
-            .background(AccentCyan)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = text, color = OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun HintBanner(
-    text: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            color = WarnAmber,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = actionLabel,
-            color = AccentCyan,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onAction)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
-    }
-}
-
-@Composable
-private fun StatsGrid(state: SpeedUiState) {
+private fun TripStats(state: SpeedUiState, onReset: () -> Unit) {
     val unit = state.unit
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(
-                label = "最高时速",
-                value = (state.maxSpeedKmh * unit.factor).roundToInt().toString(),
-                unit = unit.label,
-                modifier = Modifier.weight(1f),
-            )
-            StatCard(
-                label = "平均时速",
-                value = (state.avgSpeedKmh * unit.factor).roundToInt().toString(),
-                unit = unit.label,
-                modifier = Modifier.weight(1f),
-            )
+    val seconds = state.elapsedMs / 1000
+    val time = String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    val distance = String.format(Locale.US, "%.2f", state.distanceKm * unit.factor)
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("本次行程", color = Primary, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onReset) { Text("重置行程", color = Secondary) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(
-                label = "里程",
-                value = String.format(Locale.US, "%.2f", state.distanceKm * unit.factor),
-                unit = unit.distanceLabel,
-                modifier = Modifier.weight(1f),
-            )
-            StatCard(
-                label = "用时",
-                value = formatElapsed(state.elapsedMs),
-                unit = "",
-                modifier = Modifier.weight(1f),
-            )
+        HorizontalDivider(color = Rule)
+        Row(Modifier.padding(vertical = 12.dp)) {
+            Stat("里程 · ${unit.distanceLabel}", distance)
+            Stat("用时", time)
         }
-    }
-}
-
-@Composable
-private fun StatCard(
-    label: String,
-    value: String,
-    unit: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
+        Row(Modifier.padding(bottom = 12.dp)) {
+            Stat("平均时速 · ${unit.label}", (state.avgSpeedKmh * unit.factor).roundToInt().toString())
+            Stat("最高时速 · ${unit.label}", (state.maxSpeedKmh * unit.factor).roundToInt().toString())
+        }
+        HorizontalDivider(color = Rule)
+        Row(Modifier.padding(vertical = 12.dp)) {
+            Stat("俯仰角", if (state.tiltAvailable) "${state.pitchDeg.roundToInt()}°" else "—")
+            Stat("纵向加速度", if (state.gAvailable) String.format(Locale.US, "%+.2f g", state.currentG) else "—")
+        }
+        Row(Modifier.padding(bottom = 16.dp)) {
+            Stat("最大加速", String.format(Locale.US, "%.2f g", state.maxAccelG))
+            Stat("最大减速", String.format(Locale.US, "%.2f g", state.maxDecelG))
+        }
+        val angle = state.relativeWind?.let { "来风与航向夹角 ${abs(it).roundToInt()}°。" }.orEmpty()
         Text(
-            text = label,
-            color = TextDim,
-            fontSize = 12.sp,
-            letterSpacing = 1.sp,
+            "${angle}风况根据 Open‑Meteo 的 10 米高度风场和 GPS 航向估算。倾角以手机校准姿态为准。",
+            color = Secondary, fontSize = 13.sp, lineHeight = 20.sp,
         )
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value,
-                style = TextStyle(
-                    color = TextPrimary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-            if (unit.isNotEmpty()) {
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = unit,
-                    color = TextDim,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-            }
-        }
     }
 }
 
 @Composable
-private fun ControlsRow(
-    unit: SpeedUnit,
-    overlayActive: Boolean,
-    onSelectUnit: (SpeedUnit) -> Unit,
-    onReset: () -> Unit,
-    onToggleOverlay: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val trackShape = RoundedCornerShape(24.dp)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .clip(trackShape)
-                .background(CardBg)
-                .border(1.dp, CardBorder, trackShape)
-                .padding(4.dp),
-        ) {
-            SpeedUnit.entries.forEach { item ->
-                val selected = item == unit
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (selected) AccentCyan else Color.Transparent)
-                        .clickable { onSelectUnit(item) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = item.label,
-                        color = if (selected) OnAccent else TextDim,
-                        fontSize = 15.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
-        val overlayShape = RoundedCornerShape(24.dp)
-        Box(
-            modifier = Modifier
-                .height(48.dp)
-                .clip(overlayShape)
-                .background(if (overlayActive) AccentCyan else CardBg)
-                .border(1.dp, if (overlayActive) AccentCyan else CardBorder, overlayShape)
-                .clickable(onClick = onToggleOverlay)
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (overlayActive) "关闭浮窗" else "浮窗",
-                color = if (overlayActive) OnAccent else TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = if (overlayActive) FontWeight.Bold else FontWeight.Medium,
-            )
-        }
-        val resetShape = RoundedCornerShape(24.dp)
-        Box(
-            modifier = Modifier
-                .height(48.dp)
-                .clip(resetShape)
-                .background(CardBg)
-                .border(1.dp, CardBorder, resetShape)
-                .clickable(onClick = onReset)
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "重置",
-                color = TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
+private fun RowScope.Stat(label: String, value: String) {
+    Column(Modifier.weight(1f)) {
+        Text(label, color = Secondary, fontSize = 13.sp)
+        Text(value, color = Primary, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
     }
-}
-
-private val WindDirNames = listOf("北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风")
-private fun windDirectionName(deg: Float): String {
-    val normalized = ((deg % 360f) + 360f) % 360f
-    return WindDirNames[(((normalized + 22.5f) / 45f).toInt()) % 8]
-}
-
-@Composable
-private fun TiltCard(
-    state: SpeedUiState,
-    onCalibrate: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val lean = state.leanDeg
-    val absLean = abs(lean)
-    val available = state.tiltAvailable
-
-    val label: String
-    val labelColor: Color
-    val detail: String
-    when {
-        !available -> {
-            label = "倾角 —"
-            labelColor = TextDim
-            detail = "等待重力传感器数据"
-        }
-        absLean < 1f -> {
-            label = "直立"
-            labelColor = TextDim
-            detail = "俯仰 ${pitchLabel(state.pitchDeg)}"
-        }
-        else -> {
-            val degrees = absLean.roundToInt()
-            label = (if (lean > 0f) "右倾 " else "左倾 ") + degrees + "°"
-            labelColor = when {
-                absLean >= 35f -> AccentHot
-                absLean >= 20f -> WarnAmber
-                else -> AccentCyan
-            }
-            detail = "俯仰 ${pitchLabel(state.pitchDeg)}"
-        }
-    }
-
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TiltIndicator(leanDeg = if (available) lean else null, tint = labelColor)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text = label, color = labelColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(text = detail, color = TextDim, fontSize = 12.sp, maxLines = 1)
-        }
-        if (available) {
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${state.maxLeanDeg.roundToInt()}°",
-                    style = TextStyle(
-                        color = TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-                Text(text = "最大倾角", color = TextDim, fontSize = 11.sp)
-            }
-            Spacer(Modifier.width(8.dp))
-            val calShape = RoundedCornerShape(14.dp)
-            Box(
-                modifier = Modifier
-                    .clip(calShape)
-                    .background(TrackColor)
-                    .border(1.dp, CardBorder, calShape)
-                    .clickable(onClick = onCalibrate)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "水平校准",
-                    color = AccentCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        }
-    }
-}
-
-private fun pitchLabel(deg: Float): String {
-    val rounded = deg.roundToInt()
-    return if (rounded > 0) "+${rounded}°" else "${rounded}°"
-}
-
-@Composable
-private fun TiltIndicator(leanDeg: Float?, tint: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(TrackColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (leanDeg == null) {
-            Text(text = "—", color = TextFaint, fontSize = 14.sp)
-        } else {
-            Canvas(
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer { rotationZ = leanDeg }
-            ) {
-                val w = size.width
-                val h = size.height
-                val stroke = 2.2.dp.toPx()
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.08f, h / 2f),
-                    end = Offset(w * 0.92f, h / 2f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-                drawCircle(
-                    color = tint,
-                    radius = w * 0.13f,
-                    center = Offset(w / 2f, h / 2f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GCard(state: SpeedUiState, modifier: Modifier = Modifier) {
-    val g = state.currentG
-    val available = state.gAvailable
-
-    val label: String
-    val labelColor: Color
-    when {
-        !available -> {
-            label = "G 值 —"
-            labelColor = TextDim
-        }
-        abs(g) < 0.03f -> {
-            label = "平稳"
-            labelColor = TextDim
-        }
-        g > 0f -> {
-            label = String.format(Locale.US, "加速 +%.2f g", g)
-            labelColor = GoodGreen
-        }
-        else -> {
-            label = String.format(Locale.US, "减速 %.2f g", g)
-            labelColor = AccentHot
-        }
-    }
-
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(TrackColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "g",
-                color = if (available) labelColor else TextFaint,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text = label, color = labelColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (available) "纵向加速度" else "等待加速度传感器数据",
-                color = TextDim,
-                fontSize = 12.sp,
-                maxLines = 1,
-            )
-        }
-        if (available || state.maxAccelG > 0f || state.maxDecelG > 0f) {
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = String.format(Locale.US, "最大加速 %.2f g", state.maxAccelG),
-                    style = TextStyle(
-                        color = TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = String.format(Locale.US, "最大减速 %.2f g", state.maxDecelG),
-                    style = TextStyle(
-                        color = TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WindCard(state: SpeedUiState, modifier: Modifier = Modifier) {
-    val wind = state.wind
-    val relative = wind?.relativeDeg
-    val unit = state.unit
-
-    val label: String
-    val labelColor: Color
-    val detail: String
-    when {
-        wind != null && relative != null -> {
-            val absRel = abs(relative)
-            when {
-                absRel <= 45f -> {
-                    label = "逆风"
-                    labelColor = AccentHot
-                }
-                absRel >= 135f -> {
-                    label = "顺风"
-                    labelColor = GoodGreen
-                }
-                relative > 0f -> {
-                    label = "右侧横风"
-                    labelColor = AccentCyan
-                }
-                else -> {
-                    label = "左侧横风"
-                    labelColor = AccentCyan
-                }
-            }
-            detail = "${windDirectionName(wind.fromDeg)} · 夹角 ${absRel.roundToInt()}°"
-        }
-        wind != null -> {
-            label = "待行驶"
-            labelColor = TextDim
-            detail = "${windDirectionName(wind.fromDeg)} · 移动后判断顺逆风"
-        }
-        state.windLoading -> {
-            label = "获取风况…"
-            labelColor = TextDim
-            detail = "正在请求当前位置风场"
-        }
-        else -> {
-            label = "风况 —"
-            labelColor = TextDim
-            detail = "定位后自动获取风向风速"
-        }
-    }
-
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(CardBg)
-            .border(1.dp, CardBorder, shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WindArrow(relativeDeg = relative, tint = labelColor)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text = label, color = labelColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(text = detail, color = TextDim, fontSize = 12.sp, maxLines = 1)
-        }
-        if (wind != null) {
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = String.format(Locale.US, "%.0f", wind.speedKmh * unit.factor),
-                    style = TextStyle(
-                        color = TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-                Text(text = "风速 ${unit.label}", color = TextDim, fontSize = 11.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WindArrow(relativeDeg: Float?, tint: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(TrackColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (relativeDeg == null) {
-            Text(text = "—", color = TextFaint, fontSize = 14.sp)
-        } else {
-            Canvas(
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer { rotationZ = relativeDeg + 180f }
-            ) {
-                val w = size.width
-                val h = size.height
-                val stroke = 2.2.dp.toPx()
-                drawLine(
-                    color = tint,
-                    start = Offset(w / 2f, h - stroke / 2f),
-                    end = Offset(w / 2f, h * 0.32f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-                val head = Path().apply {
-                    moveTo(w / 2f, 0f)
-                    lineTo(w / 2f - w * 0.3f, h * 0.42f)
-                    lineTo(w / 2f + w * 0.3f, h * 0.42f)
-                    close()
-                }
-                drawPath(path = head, color = tint)
-            }
-        }
-    }
-}
-
-private fun formatElapsed(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

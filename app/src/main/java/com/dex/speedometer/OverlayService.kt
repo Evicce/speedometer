@@ -1,6 +1,5 @@
 package com.dex.speedometer
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,19 +7,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -29,16 +24,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 class OverlayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: SpeedEngine
     private var windowManager: WindowManager? = null
-    private var root: View? = null
-    private var speedText: TextView? = null
-    private var unitText: TextView? = null
+    private var root: OverlayReadings? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -50,31 +42,24 @@ class OverlayService : Service() {
                 this,
                 NOTIFICATION_ID,
                 buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
             )
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
+            Toast.makeText(this, "无法启动浮窗，请检查定位权限", Toast.LENGTH_LONG).show()
             stopSelf()
             return
         }
 
         engine.acquire(LEASE_OVERLAY)
-        engine.setOverlayActive(true)
 
         if (!showOverlay()) {
-            engine.setOverlayActive(false)
-            engine.release(LEASE_OVERLAY)
+            Toast.makeText(this, "无法显示浮窗，请检查悬浮窗权限", Toast.LENGTH_LONG).show()
             stopSelf()
             return
         }
-
+        engine.setOverlayActive(true)
         scope.launch {
-            engine.state.collect { state ->
-                speedText?.text = (state.speedKmh * state.unit.factor).roundToInt().toString()
-                unitText?.text = state.unit.label
-                val alpha = if (state.status == TrackingStatus.ACTIVE) 1f else 0.5f
-                speedText?.alpha = alpha
-                unitText?.alpha = alpha
-            }
+            engine.state.collect { state -> root?.bind(state) }
         }
     }
 
@@ -99,31 +84,9 @@ class OverlayService : Service() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
-        val speed = TextView(this).apply {
-            setTextColor(Color.parseColor("#F2F7FC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.DEFAULT_BOLD
-            text = "0"
-        }
-        val unit = TextView(this).apply {
-            setTextColor(Color.parseColor("#8FA3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            text = "km/h"
-            setPadding(dp(4), dp(2), 0, 0)
-        }
-
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(7), dp(14), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#D90B1219"))
-                setStroke(dp(1), Color.parseColor("#4D1CE3FF"))
-            }
-            elevation = dp(8).toFloat()
-            addView(speed)
-            addView(unit)
+        val pill = OverlayReadings(this).apply {
+            bind(engine.state.value)
+            setOnClickListener { openApp() }
         }
 
         val layoutParams = WindowManager.LayoutParams(
@@ -147,7 +110,6 @@ class OverlayService : Service() {
             private var dragging = false
             private val slop = dp(6)
 
-            @SuppressLint("ClickableViewAccessibility")
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -173,7 +135,7 @@ class OverlayService : Service() {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!dragging && SystemClock.uptimeMillis() - downTime < 350L) {
-                            openApp()
+                            v.performClick()
                         }
                     }
                 }
@@ -181,8 +143,6 @@ class OverlayService : Service() {
             }
         })
 
-        speedText = speed
-        unitText = unit
         root = pill
 
         return try {
